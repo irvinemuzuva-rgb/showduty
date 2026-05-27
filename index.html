@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
+<title>Shower Duty Roster</title>
+<meta name="description" content="Shared shower cleaning roster for building residents"/>
+<meta name="theme-color" content="#0f2f2b"/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet"/>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+body{font-family:'Nunito',sans-serif;background:#f0ece4;color:#1a1a2e;min-height:100vh;}
+#root{max-width:600px;margin:0 auto;min-height:100vh;}
+a{text-decoration:none;}
+button{font-family:'Nunito',sans-serif;}
+::-webkit-scrollbar{width:4px;}
+::-webkit-scrollbar-thumb{background:#2d7d6f;border-radius:4px;}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+// ── STORAGE (localStorage as permanent storage) ──────────────────────────
+const STORAGE_KEY = "shower-duty-v2";
+function storageGet(key){
+  try{ const v=localStorage.getItem(key); return v?JSON.parse(v):null; }catch(e){return null;}
+}
+function storageSet(key,val){
+  try{ localStorage.setItem(key,JSON.stringify(val)); return true; }catch(e){return false;}
+}
+
+// ── DATA ─────────────────────────────────────────────────────────────────
+const PEOPLE = [
+  "Nicholas","Chipo","Pari","Stephen","Admire","Ayem","Noku","Kadumbu",
+  "Dylan","Irvine","Doctor","Pamela","Natalie","Brave","Sikhethiwe",
+  "Petros","Ishmael","Keith","Tinashe","Marlon"
+];
+
+const TASKS = [
+  {id:"c1",cat:"declutter",label:"Throw away all rubbish & litter",tip:"Wrappers, bottles, tissues — bin before you start cleaning"},
+  {id:"c2",cat:"declutter",label:"Remove personal items left behind by others",tip:"Shampoo, razors, clothes — place outside or in lost-items spot"},
+  {id:"c3",cat:"declutter",label:"Clear all objects off the floor",tip:"Nothing on the floor = faster sweep and mop"},
+  {id:"c4",cat:"declutter",label:"Empty the rubbish bin & replace liner",tip:"Do this first — don't clean around an overflowing bin"},
+  {id:"s1",cat:"shower",label:"Scrub all 4 shower floors & walls / tiles",tip:"Focus on grout lines — that's where mould hides"},
+  {id:"s2",cat:"shower",label:"Clean shower curtains — check bottom for mould",tip:"Scrub black spots, don't just fold them away"},
+  {id:"s3",cat:"shower",label:"Clean all 4 showerheads — remove scum & limescale",tip:"White vinegar on a cloth dissolves build-up fast"},
+  {id:"s4",cat:"shower",label:"Clear all 4 shower drains — remove hair & debris",tip:"Wear gloves — blocked drains flood for everyone"},
+  {id:"s5",cat:"shower",label:"Wipe all shower rails, taps & mixer valves",tip:"Dry chrome after wiping to prevent water spots"},
+  {id:"f1",cat:"floors",label:"Sweep entire floor — corners & behind the door",tip:"Hair & dust pile fastest in corners"},
+  {id:"f2",cat:"floors",label:"Mop floor with disinfectant solution",tip:"Leave door open to air-dry — wet floors cause slips"},
+  {id:"f3",cat:"floors",label:"Wipe door handles (in & out) & light switch",tip:"Touched by 20 people daily — disinfect properly"},
+  {id:"f4",cat:"floors",label:"Wipe towel rails & wall hooks",tip:"Damp towels cause musty smells over time"},
+  {id:"e1",cat:"finish",label:"Spray air freshener or open window for ventilation",tip:"Good airflow is the best long-term defence against mould"},
+  {id:"e2",cat:"finish",label:"Rinse & store all cleaning tools properly",tip:"Dirty tools spread bacteria the next time they're used"},
+  {id:"e3",cat:"finish",label:"Final walk-through — happy to use this shower?",tip:"If yes, great work. If not, you know what's left."},
+];
+
+const CAT_META = {
+  declutter:{emoji:"🗑️",label:"Clear Out First",color:"#c9762a"},
+  shower:   {emoji:"🚿",label:"Showers (all 4)",color:"#2d7d6f"},
+  floors:   {emoji:"🪣",label:"Floors & Surfaces",color:"#4a6fa5"},
+  finish:   {emoji:"🌬️",label:"Finishing Up",color:"#7a5fa0"},
+};
+
+const DAYS_FULL  = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+const DAYS_SHORT = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+
+// ── HELPERS ───────────────────────────────────────────────────────────────
+function generateRoster(weeksCount=12, day1=3, day2=6){
+  const base = new Date(); base.setHours(0,0,0,0);
+  const monday = new Date(base);
+  monday.setDate(base.getDate()-((base.getDay()+6)%7));
+  const sessions=[]; let pi=0;
+  for(let w=0;w<weeksCount;w++){
+    for(const d of [day1,day2]){
+      const dt=new Date(monday);
+      dt.setDate(monday.getDate()+w*7+((d-1+7)%7));
+      const ds=dt.toISOString().slice(0,10);
+      const team=[];
+      for(let t=0;t<4;t++){team.push(PEOPLE[pi%PEOPLE.length]);pi++;}
+      sessions.push({id:ds+"_"+d,dateStr:ds,dayName:DAYS_SHORT[dt.getDay()],
+        fullDay:DAYS_FULL[dt.getDay()],team,tasks:{},completedAt:null});
+    }
+  }
+  return sessions.sort((a,b)=>a.dateStr.localeCompare(b.dateStr));
+}
+
+function fmtDate(str){
+  const d=new Date(str+"T00:00:00");
+  return d.toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"});
+}
+function todayStr(){return new Date().toISOString().slice(0,10);}
+function initials(n){return n.split(" ").map(w=>w[0]).join("").toUpperCase().slice(0,2);}
+
+const AV_COLS=["#2d7d6f","#c9762a","#4a6fa5","#7a5fa0","#c0392b","#27ae60","#e07b39","#3a9e8d","#8a6a30","#5a3a7a"];
+function avColor(name){let h=0;for(const c of name)h=(h*31+c.charCodeAt(0))&0xffff;return AV_COLS[h%AV_COLS.length];}
+
+function waGroup(s){
+  const msg=`🚿 *Shower Duty — ${s.fullDay} ${fmtDate(s.dateStr)}*\n\nCleaning team: ${s.team.join(", ")}\n\nPlease clean all 4 showers together. Open the checklist here:\n${location.href}\n\n_Shower Duty Roster_`;
+  return `https://wa.me/?text=${encodeURIComponent(msg)}`;
+}
+function waIndiv(name,s){
+  const others=s.team.filter(p=>p!==name).join(", ");
+  const msg=`Hi ${name} 👋\n\n🚿 *Shower Duty Reminder*\nYou're on the cleaning team for *${s.fullDay} ${fmtDate(s.dateStr)}*.\n\nYour team: ${others} & you.\n\nOpen the checklist:\n${location.href}\n\n_Thank you for keeping our showers clean! 🙌_`;
+  return `https://wa.me/?text=${encodeURIComponent(msg)}`;
+}
+
+// ── STYLES ────────────────────────────────────────────────────────────────
+const S={
+  shell:{minHeight:"100vh",background:"#f0ece4",paddingBottom:60},
+  hdr:{background:"linear-gradient(140deg,#0a1f1d 0%,#1a5a4e 55%,#2d7d6f 100%)",color:"#fff",padding:"24px 18px 20px"},
+  hdrRow:{display:"flex",alignItems:"center",gap:12},
+  h1:{fontFamily:"'Playfair Display',serif",fontSize:"clamp(1.5rem,5vw,2rem)",letterSpacing:"-0.3px"},
+  sub:{fontSize:"0.8rem",opacity:0.7,marginTop:3},
+  bdg:{background:"rgba(255,255,255,0.15)",border:"1px solid rgba(255,255,255,0.22)",color:"#fff",
+    fontSize:"0.7rem",fontWeight:800,padding:"3px 10px",borderRadius:20,textTransform:"uppercase",letterSpacing:"0.5px"},
+  hero:{background:"linear-gradient(135deg,#1a5a4e,#2d7d6f)",color:"#fff",
+    margin:"14px 14px 0",borderRadius:16,padding:"18px 18px 20px",textAlign:"center"},
+  heroLbl:{fontSize:"0.65rem",fontWeight:800,letterSpacing:"1.5px",opacity:0.65,textTransform:"uppercase",marginBottom:5},
+  heroDt:{fontFamily:"'Playfair Display',serif",fontSize:"1.3rem",fontWeight:700,marginBottom:14},
+  heroTeam:{display:"flex",justifyContent:"center",gap:10,flexWrap:"wrap"},
+  hAv:{display:"flex",flexDirection:"column",alignItems:"center",gap:4},
+  hAvNm:{fontSize:"0.7rem",fontWeight:700,opacity:0.88},
+  av:{borderRadius:"50%",display:"flex",alignItems:"center",justifyContent:"center",
+    fontWeight:800,color:"#fff",width:32,height:32,fontSize:"0.68rem",flexShrink:0},
+  btnG:{background:"rgba(255,255,255,0.15)",color:"#fff",border:"1px solid rgba(255,255,255,0.28)",
+    borderRadius:10,padding:"11px 18px",fontWeight:700,fontSize:"0.85rem",cursor:"pointer"},
+  btnPri:{background:"#27ae60",color:"#fff",border:"none",borderRadius:10,
+    padding:"11px 18px",fontWeight:700,fontSize:"0.85rem",cursor:"pointer"},
+  btnSm:{background:"#2d7d6f",color:"#fff",border:"none",borderRadius:8,
+    padding:"5px 11px",fontSize:"0.75rem",fontWeight:700,cursor:"pointer"},
+  tabs:{display:"flex",gap:4,padding:"12px 14px 6px",overflowX:"auto"},
+  tab:{background:"transparent",border:"1.5px solid #d0cac0",borderRadius:8,
+    padding:"7px 13px",fontSize:"0.8rem",fontWeight:700,cursor:"pointer",color:"#777",whiteSpace:"nowrap"},
+  tabA:{background:"#2d7d6f",border:"1.5px solid #2d7d6f",color:"#fff"},
+  list:{padding:"0 14px",display:"flex",flexDirection:"column",gap:10},
+  card:{background:"#fff",borderRadius:14,padding:"13px 15px",
+    boxShadow:"0 2px 12px rgba(0,0,0,0.06)",border:"1.5px solid #e8e2d8"},
+  cardToday:{border:"2px solid #2d7d6f",boxShadow:"0 4px 18px rgba(45,125,111,0.14)"},
+  cardOver:{border:"1.5px solid #e8b4a0",background:"#fff9f7"},
+  cardDone:{border:"1.5px solid #a9dfc0",background:"#f8fffa"},
+  cardTop:{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:9},
+  dayTxt:{fontWeight:800,fontSize:"0.93rem",display:"flex",alignItems:"center",gap:7},
+  dateTxt:{fontSize:"0.78rem",color:"#999",marginTop:2},
+  tBdg:(c,bg)=>({background:bg,color:c,fontSize:"0.6rem",fontWeight:800,
+    padding:"2px 7px",borderRadius:20,letterSpacing:"0.5px",textTransform:"uppercase"}),
+  doneBdg:{background:"#eafaf1",color:"#27ae60",border:"1px solid #a9dfc0",
+    fontSize:"0.7rem",fontWeight:700,padding:"3px 9px",borderRadius:20},
+  teamRow:{display:"flex",flexWrap:"wrap",gap:5,marginBottom:7},
+  chip:{display:"flex",alignItems:"center",gap:5,background:"#e8f5f3",border:"1px solid #b8dfd8",
+    borderRadius:20,padding:"3px 9px 3px 4px",fontSize:"0.76rem",fontWeight:700,color:"#1a5a4e"},
+  progWrap:{height:5,background:"#e8e2d8",borderRadius:99,overflow:"hidden",position:"relative",marginTop:3},
+  progFill:(pct,done)=>({height:"100%",borderRadius:99,width:pct+"%",
+    background:done?"#27ae60":"#2d7d6f",transition:"width 0.35s"}),
+  progTxt:{fontSize:"0.7rem",color:"#aaa",marginTop:3,display:"block"},
+  statsRow:{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:9,padding:"14px 14px 0"},
+  statBox:{background:"#fff",borderRadius:12,padding:"13px 8px",textAlign:"center",
+    boxShadow:"0 2px 8px rgba(0,0,0,0.05)"},
+  statNum:{fontFamily:"'Playfair Display',serif",fontSize:"1.7rem",color:"#2d7d6f",fontWeight:700},
+  statLbl:{fontSize:"0.67rem",color:"#aaa",fontWeight:700,textTransform:"uppercase",letterSpacing:"0.4px",marginTop:2},
+  bigCard:{background:"#fff",borderRadius:14,boxShadow:"0 2px 12px rgba(0,0,0,0.06)",
+    overflow:"hidden",margin:"14px 14px 0"},
+  bigHead:{padding:"13px 17px",fontWeight:800,fontSize:"0.9rem",borderBottom:"1px solid #f0ece4"},
+  bigBody:{padding:"6px 0"},
+  lbRow:{display:"flex",alignItems:"center",gap:9,padding:"9px 17px",borderBottom:"1px solid #f5f0e8"},
+  lbRnk:{minWidth:24,fontSize:"0.9rem"},
+  lbNm:{flex:1,fontWeight:700,fontSize:"0.85rem"},
+  lbCnt:{background:"#e8f5f3",color:"#2d7d6f",fontWeight:800,fontSize:"0.73rem",padding:"2px 9px",borderRadius:20},
+  // session view
+  backBtn:{background:"rgba(255,255,255,0.15)",color:"#fff",border:"1px solid rgba(255,255,255,0.25)",
+    borderRadius:8,padding:"6px 13px",fontSize:"0.8rem",fontWeight:700,cursor:"pointer"},
+  progCard:{margin:"14px 14px 0",background:"#fff",borderRadius:14,padding:"15px 17px",
+    boxShadow:"0 2px 12px rgba(0,0,0,0.06)"},
+  catCard:{background:"#fff",borderRadius:14,boxShadow:"0 2px 12px rgba(0,0,0,0.06)",
+    overflow:"hidden",margin:"10px 14px 0"},
+  catHead:{padding:"12px 17px",fontWeight:800,fontSize:"0.88rem",borderBottom:"1px solid #f0ece4",
+    display:"flex",justifyContent:"space-between",alignItems:"center"},
+  taskRow:{display:"flex",alignItems:"flex-start",gap:11,padding:"11px 17px",
+    cursor:"pointer",borderBottom:"1px solid #f8f5f0"},
+  taskRowD:{background:"#f8fffa"},
+  chk:{width:22,height:22,borderRadius:6,border:"2px solid #d0cac0",display:"flex",
+    alignItems:"center",justifyContent:"center",flexShrink:0,marginTop:1,transition:"all 0.15s"},
+  taskLbl:{fontSize:"0.86rem",fontWeight:700,lineHeight:1.4},
+  taskTip:{fontSize:"0.73rem",color:"#bbb",marginTop:3,lineHeight:1.4},
+  // WA panel
+  waWrap:{background:"#f0faf8",border:"1.5px solid #b0ddd6",borderRadius:12,
+    padding:"14px",margin:"10px 14px 0"},
+  waHead:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10},
+  waBtn:{display:"block",background:"#25d366",color:"#fff",borderRadius:10,
+    padding:"11px 16px",fontWeight:800,fontSize:"0.88rem",textAlign:"center",marginBottom:6},
+  waBtnSm:{display:"flex",alignItems:"center",gap:8,background:"#25d366",color:"#fff",
+    borderRadius:8,padding:"8px 11px",fontWeight:700,fontSize:"0.76rem"},
+  waGrid:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:7,marginTop:4},
+  closeBtn:{background:"none",border:"none",fontSize:"1rem",cursor:"pointer",color:"#aaa",padding:4},
+  toast:(type)=>({position:"fixed",bottom:22,left:"50%",transform:"translateX(-50%)",
+    background:type==="ok"?"#1a1a2e":"#27ae60",color:"#fff",borderRadius:12,
+    padding:"12px 22px",fontSize:"0.86rem",fontWeight:700,zIndex:9999,
+    boxShadow:"0 8px 28px rgba(0,0,0,0.22)",maxWidth:"88vw",textAlign:"center",
+    whiteSpace:"nowrap"}),
+  empty:{textAlign:"center",color:"#ccc",padding:"40px 0",fontSize:"0.88rem"},
+};
+
+// ── REACT APP ─────────────────────────────────────────────────────────────
+const {useState,useEffect,useCallback}=React;
+
+function App(){
+  const [sessions,setSessions]=useState(null);
+  const [view,setView]=useState("roster");
+  const [activeId,setActiveId]=useState(null);
+  const [filter,setFilter]=useState("upcoming");
+  const [toast,setToast]=useState(null);
+  const [waId,setWaId]=useState(null);
+
+  // load
+  useEffect(()=>{
+    const saved=storageGet(STORAGE_KEY);
+    if(saved&&saved.sessions&&saved.sessions.length>0){
+      // merge any new generated sessions not in saved
+      const fresh=generateRoster();
+      const savedIds=new Set(saved.sessions.map(s=>s.id));
+      const merged=[...saved.sessions,...fresh.filter(s=>!savedIds.has(s.id))];
+      merged.sort((a,b)=>a.dateStr.localeCompare(b.dateStr));
+      setSessions(merged);
+    } else {
+      setSessions(generateRoster());
+    }
+  },[]);
+
+  // save
+  const persist=useCallback((s)=>storageSet(STORAGE_KEY,{sessions:s,saved:new Date().toISOString()}),[]);
+
+  function upd(fn){
+    setSessions(prev=>{const next=fn(prev);persist(next);return next;});
+  }
+
+  function showToast(msg,type="ok"){
+    setToast({msg,type});
+    setTimeout(()=>setToast(null),3000);
+  }
+
+  function toggleTask(sid,tid){
+    let allDone=false;
+    upd(prev=>prev.map(s=>{
+      if(s.id!==sid)return s;
+      const tasks={...s.tasks,[tid]:!s.tasks[tid]};
+      allDone=TASKS.every(t=>tasks[t.id]);
+      return{...s,tasks,completedAt:allDone?new Date().toISOString():null};
+    }));
+    if(allDone)setTimeout(()=>showToast("🎉 All tasks done! Session complete!","success"),50);
+  }
+
+  function resetRoster(){
+    const fresh=generateRoster();
+    persist(fresh);
+    setSessions(fresh);
+    showToast("Roster regenerated ✓");
+  }
+
+  if(!sessions)return React.createElement("div",{style:{display:"flex",alignItems:"center",justifyContent:"center",
+    minHeight:"100vh",background:"#0a1f1d",color:"#fff",flexDirection:"column",gap:16}},
+    React.createElement("div",{style:{fontSize:"3rem"}},"🚿"),
+    React.createElement("div",{style:{fontFamily:"'Playfair Display',serif",fontSize:"1.3rem"}},"Loading…")
+  );
+
+  const today=todayStr();
+  const activeSession=sessions.find(s=>s.id===activeId);
+  const nextSession=sessions.find(s=>s.dateStr>=today);
+
+  const filtered=sessions.filter(s=>{
+    if(filter==="upcoming")return s.dateStr>=today;
+    if(filter==="done")return!!s.completedAt;
+    return true;
+  });
+
+  const lb={};PEOPLE.forEach(p=>lb[p]=0);
+  sessions.filter(s=>s.completedAt).forEach(s=>s.team.forEach(p=>{if(lb[p]!==undefined)lb[p]++;}));
+  const lbSorted=Object.entries(lb).sort((a,b)=>b[1]-a[1]);
+  const totalDone=sessions.filter(s=>s.completedAt).length;
+  const totalTasks=sessions.reduce((a,s)=>a+Object.values(s.tasks).filter(Boolean).length,0);
+
+  // SESSION VIEW
+  if(view==="session"&&activeSession){
+    const done=Object.values(activeSession.tasks).filter(Boolean).length;
+    const pct=Math.round(done/TASKS.length*100);
+    const cats=[...new Set(TASKS.map(t=>t.cat))];
+    return React.createElement("div",{style:S.shell},
+      // header
+      React.createElement("div",{style:S.hdr},
+        React.createElement("div",{style:{display:"flex",alignItems:"center",gap:10,marginBottom:10}},
+          React.createElement("button",{style:S.backBtn,onClick:()=>{setView("roster");setWaId(null);}},"← Back"),
+        ),
+        React.createElement("div",{style:S.h1},activeSession.fullDay),
+        React.createElement("div",{style:S.sub},fmtDate(activeSession.dateStr)),
+        React.createElement("div",{style:{display:"flex",gap:8,marginTop:12,flexWrap:"wrap"}},
+          activeSession.team.map(p=>React.createElement("div",{key:p,style:S.hAv},
+            React.createElement("div",{style:{...S.av,background:avColor(p),width:38,height:38,fontSize:"0.75rem"}},initials(p)),
+            React.createElement("div",{style:S.hAvNm},p)
+          ))
+        )
+      ),
+      // progress
+      React.createElement("div",{style:S.progCard},
+        React.createElement("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:9}},
+          React.createElement("span",{style:{fontWeight:800,fontSize:"0.93rem"}},"Progress"),
+          React.createElement("span",{style:{fontWeight:800,fontSize:"1.1rem",color:pct===100?"#27ae60":"#2d7d6f"}},pct+"%")
+        ),
+        React.createElement("div",{style:S.progWrap},React.createElement("div",{style:S.progFill(pct,pct===100)})),
+        React.createElement("div",{style:{marginTop:7,fontSize:"0.8rem",color:"#aaa"}},done+" of "+TASKS.length+" tasks completed"),
+        activeSession.completedAt&&React.createElement("div",{style:{marginTop:7,color:"#27ae60",fontWeight:800,fontSize:"0.82rem"}},
+          "✓ Completed "+new Date(activeSession.completedAt).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}))
+      ),
+      // tasks
+      ...cats.map(cat=>{
+        const meta=CAT_META[cat];
+        const catTasks=TASKS.filter(t=>t.cat===cat);
+        const catDone=catTasks.filter(t=>activeSession.tasks[t.id]).length;
+        return React.createElement("div",{key:cat,style:S.catCard},
+          React.createElement("div",{style:{...S.catHead,color:meta.color}},
+            React.createElement("span",null,meta.emoji+" "+meta.label),
+            React.createElement("span",{style:{fontSize:"0.78rem",opacity:0.8}},catDone+"/"+catTasks.length)
+          ),
+          React.createElement("div",null,catTasks.map(t=>{
+            const checked=!!activeSession.tasks[t.id];
+            return React.createElement("div",{key:t.id,style:{...S.taskRow,...(checked?S.taskRowD:{})},onClick:()=>toggleTask(activeSession.id,t.id)},
+              React.createElement("div",{style:{...S.chk,...(checked?{background:meta.color,borderColor:meta.color}:{})}},
+                checked&&React.createElement("span",{style:{color:"#fff",fontSize:"0.68rem",lineHeight:1}},"✓")
+              ),
+              React.createElement("div",{style:{flex:1}},
+                React.createElement("div",{style:{...S.taskLbl,...(checked?{textDecoration:"line-through",opacity:0.45}:{})}} ,t.label),
+                React.createElement("div",{style:S.taskTip},"💡 "+t.tip)
+              )
+            );
+          }))
+        );
+      }),
+      // notify btn
+      React.createElement("div",{style:{padding:"14px 14px 0"}},
+        React.createElement("button",{style:{...S.btnPri,width:"100%",padding:13,fontSize:"0.9rem"},onClick:()=>setWaId(waId===activeSession.id?null:activeSession.id)},
+          "📲 Notify Team via WhatsApp")
+      ),
+      waId===activeSession.id&&React.createElement(WAPanel,{session:activeSession,onClose:()=>setWaId(null)}),
+      React.createElement("div",{style:{height:50}}),
+      toast&&React.createElement("div",{style:S.toast(toast.type)},toast.msg)
+    );
+  }
+
+  // ROSTER VIEW
+  return React.createElement("div",{style:S.shell},
+    // header
+    React.createElement("div",{style:S.hdr},
+      React.createElement("div",{style:S.hdrRow},
+        React.createElement("span",{style:{fontSize:"2rem"}},"🚿"),
+        React.createElement("div",null,
+          React.createElement("div",{style:S.h1},"Shower Duty"),
+          React.createElement("div",{style:S.sub},"Building roster · "+PEOPLE.length+" residents · 4 per session")
+        )
+      ),
+      React.createElement("div",{style:{display:"flex",gap:7,marginTop:12,flexWrap:"wrap"}},
+        React.createElement("span",{style:S.bdg},"2× per week"),
+        React.createElement("span",{style:S.bdg},"Auto-rotating"),
+        React.createElement("span",{style:S.bdg},"Live tracking"),
+      )
+    ),
+    // next session hero
+    nextSession&&React.createElement("div",{style:S.hero},
+      React.createElement("div",{style:S.heroLbl},"Next Cleaning Session"),
+      React.createElement("div",{style:S.heroDt},nextSession.fullDay+", "+fmtDate(nextSession.dateStr)),
+      React.createElement("div",{style:S.heroTeam},
+        nextSession.team.map(p=>React.createElement("div",{key:p,style:S.hAv},
+          React.createElement("div",{style:{...S.av,background:avColor(p),width:42,height:42,fontSize:"0.82rem"}},initials(p)),
+          React.createElement("div",{style:S.hAvNm},p)
+        ))
+      ),
+      React.createElement("div",{style:{display:"flex",gap:9,marginTop:15,justifyContent:"center",flexWrap:"wrap"}},
+        React.createElement("button",{style:S.btnPri,onClick:()=>{setActiveId(nextSession.id);setView("session");}},"Open Checklist →"),
+        React.createElement("button",{style:S.btnG,onClick:()=>setWaId(waId===nextSession.id?null:nextSession.id)},"📲 Notify Team")
+      )
+    ),
+    waId&&sessions.find(s=>s.id===waId)&&React.createElement("div",{style:{padding:"0 14px"}},
+      React.createElement(WAPanel,{session:sessions.find(s=>s.id===waId),onClose:()=>setWaId(null)})
+    ),
+    // tabs
+    React.createElement("div",{style:S.tabs},
+      [["upcoming","📅 Upcoming"],["all","📋 All"],["done","✅ Done"]].map(([k,l])=>
+        React.createElement("button",{key:k,style:{...S.tab,...(filter===k?S.tabA:{})},onClick:()=>setFilter(k)},l)
+      ),
+      React.createElement("button",{style:{...S.tab,marginLeft:"auto"},onClick:resetRoster},"🔄 Reset")
+    ),
+    // list
+    React.createElement("div",{style:S.list},
+      filtered.length===0&&React.createElement("div",{style:S.empty},"No sessions here."),
+      filtered.map(s=>{
+        const done=Object.values(s.tasks).filter(Boolean).length;
+        const pct=Math.round(done/TASKS.length*100);
+        const isNow=s.dateStr===today;
+        const past=s.dateStr<today&&!s.completedAt;
+        return React.createElement("div",{key:s.id,style:{...S.card,...(isNow?S.cardToday:{}),...(past?S.cardOver:{}),...(s.completedAt?S.cardDone:{})}},
+          React.createElement("div",{style:S.cardTop},
+            React.createElement("div",null,
+              React.createElement("div",{style:S.dayTxt},
+                s.fullDay,
+                isNow&&React.createElement("span",{style:S.tBdg("#fff","#2d7d6f")},"TODAY"),
+                past&&React.createElement("span",{style:S.tBdg("#fff","#c0392b")},"OVERDUE"),
+              ),
+              React.createElement("div",{style:S.dateTxt},fmtDate(s.dateStr))
+            ),
+            React.createElement("div",{style:{display:"flex",gap:6,alignItems:"center",flexWrap:"wrap",justifyContent:"flex-end"}},
+              s.completedAt&&React.createElement("span",{style:S.doneBdg},"✓ Done"),
+              React.createElement("button",{style:S.btnSm,onClick:()=>setWaId(waId===s.id?null:s.id)},"📲"),
+              React.createElement("button",{style:S.btnSm,onClick:()=>{setActiveId(s.id);setView("session");}},"Open →")
+            )
+          ),
+          React.createElement("div",{style:S.teamRow},
+            s.team.map(p=>React.createElement("div",{key:p,style:S.chip},
+              React.createElement("div",{style:{...S.av,background:avColor(p),width:22,height:22,fontSize:"0.57rem"}},initials(p)),
+              p
+            ))
+          ),
+          done>0&&React.createElement("div",null,
+            React.createElement("div",{style:S.progWrap},React.createElement("div",{style:S.progFill(pct,pct===100)})),
+            React.createElement("span",{style:S.progTxt},done+"/"+TASKS.length+" tasks")
+          ),
+          waId===s.id&&React.createElement(WAPanel,{session:s,onClose:()=>setWaId(null)})
+        );
+      })
+    ),
+    // stats
+    React.createElement("div",{style:S.statsRow},
+      [["Sessions Done",totalDone],["Tasks Done",totalTasks],["Total Sessions",sessions.length]].map(([l,v])=>
+        React.createElement("div",{key:l,style:S.statBox},
+          React.createElement("div",{style:S.statNum},v),
+          React.createElement("div",{style:S.statLbl},l)
+        )
+      )
+    ),
+    // leaderboard
+    React.createElement("div",{style:S.bigCard},
+      React.createElement("div",{style:S.bigHead},"🏆 Leaderboard"),
+      React.createElement("div",{style:S.bigBody},
+        lbSorted.slice(0,10).map(([name,count],i)=>
+          React.createElement("div",{key:name,style:S.lbRow},
+            React.createElement("span",{style:S.lbRnk},["🥇","🥈","🥉"][i]||"#"+(i+1)),
+            React.createElement("div",{style:{...S.av,background:avColor(name)}},initials(name)),
+            React.createElement("span",{style:S.lbNm},name),
+            React.createElement("span",{style:S.lbCnt},count+" session"+(count!==1?"s":""))
+          )
+        )
+      )
+    ),
+    React.createElement("div",{style:{height:50}}),
+    toast&&React.createElement("div",{style:S.toast(toast.type)},toast.msg)
+  );
+}
+
+function WAPanel({session,onClose}){
+  return React.createElement("div",{style:S.waWrap},
+    React.createElement("div",{style:S.waHead},
+      React.createElement("div",{style:{fontWeight:800,fontSize:"0.9rem",color:"#075e54"}},"📲 WhatsApp Notifications"),
+      React.createElement("button",{style:S.closeBtn,onClick:onClose},"✕")
+    ),
+    React.createElement("div",{style:{fontSize:"0.8rem",color:"#777",marginBottom:12}},
+      "Tap to open WhatsApp with the message pre-filled. Send to the group or each person."),
+    React.createElement("a",{href:waGroup(session),target:"_blank",rel:"noreferrer",style:S.waBtn},"💬 Send to Group Chat"),
+    React.createElement("div",{style:{fontSize:"0.72rem",fontWeight:800,color:"#aaa",textTransform:"uppercase",letterSpacing:"0.5px",margin:"10px 0 6px"}},"Individual Messages"),
+    React.createElement("div",{style:S.waGrid},
+      session.team.map(p=>React.createElement("a",{key:p,href:waIndiv(p,session),target:"_blank",rel:"noreferrer",style:S.waBtnSm},
+        React.createElement("div",{style:{...S.av,background:avColor(p),width:22,height:22,fontSize:"0.55rem",flexShrink:0}},initials(p)),
+        p
+      ))
+    )
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(App));
+</script>
+</body>
+</html>
